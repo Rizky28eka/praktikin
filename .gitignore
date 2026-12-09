@@ -1,0 +1,13 @@
+.env
+!.env.example
+.DS_Store
+*.log
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+# Database lokal dan cadangan tidak boleh masuk repositori
+*.db
+*.sqlite
+*.sqlite3
+*.bak
