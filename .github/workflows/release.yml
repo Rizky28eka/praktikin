@@ -1,0 +1,70 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Uji saja, jangan membuat GitHub Release'
+        type: boolean
+        default: true
+permissions:
+  contents: write
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      tauri: ${{ steps.d.outputs.tauri }}
+      any: ${{ steps.d.outputs.any }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: d
+        run: |
+          if test -f package.json && test -f src-tauri/Cargo.toml; then t=true; else t=false; fi
+          echo "tauri=$t" >> "$GITHUB_OUTPUT"
+          echo "any=$t" >> "$GITHUB_OUTPUT"
+  desktop:
+    needs: detect
+    if: needs.detect.outputs.tauri == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: >
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+          libssl-dev perl make
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: cargo test
+        working-directory: src-tauri
+      - run: cargo build --release
+        working-directory: src-tauri
+      - name: Kemas artefak
+        run: |
+          mkdir out
+          cp src-tauri/target/release/praktikin out/praktikin-linux-x86_64
+          tar czf out/praktikin-ui-dist.tar.gz dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: praktikin-desktop
+          path: out/*
+  release:
+    needs: [detect, desktop]
+    if: ${{ !cancelled() && !failure() && needs.detect.outputs.any == 'true' && inputs.dry_run != true && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-release
+      - name: Buat GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mapfile -t files < <(find dist-release -type f)
+          test "${#files[@]}" -gt 0
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" --generate-notes
